@@ -16,11 +16,33 @@ logger.setLevel(logging.INFO)
 logger.addHandler(plugin_logger_handler)
 
 
+def _resolve_app_id(raw: Any) -> str:
+    """Normalize app-selector / legacy string app_id to a plain UUID string."""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        value = raw.strip()
+        if value.startswith("{"):
+            try:
+                return _resolve_app_id(json.loads(value))
+            except json.JSONDecodeError:
+                return value
+        return value
+    if isinstance(raw, dict):
+        app_id = raw.get("app_id")
+        if app_id:
+            return str(app_id).strip()
+        if "value" in raw:
+            return _resolve_app_id(raw["value"])
+    return str(raw).strip()
+
+
 class LocalChatflowInvokerTool(Tool):
     def _invoke(self, tool_parameters: dict[str, Any]) -> Generator[ToolInvokeMessage]:
         logger.info(f"tool_parameters: {json.dumps(tool_parameters, ensure_ascii=False)}")
 
-        if not tool_parameters.get("app_id") or not tool_parameters.get("query"):
+        app_id = _resolve_app_id(tool_parameters.get("app_id"))
+        if not app_id or not tool_parameters.get("query"):
             logger.error("App ID and query are required")
             raise ValueError("App ID and query are required")
 
@@ -38,7 +60,6 @@ class LocalChatflowInvokerTool(Tool):
 
         if keep_conversation:
             current_conversation_id=self.session.conversation_id
-            app_id=tool_parameters.get("app_id")
             save_key=f"{current_conversation_id}:{app_id}"
             logger.info(f"save_key: {save_key}")
             
@@ -50,7 +71,7 @@ class LocalChatflowInvokerTool(Tool):
 
         logger.info(f"sub_conversation_id: {sub_conversation_id}")
         response = self.session.app.chat.invoke(
-            app_id=tool_parameters.get("app_id"),
+            app_id=app_id,
             query=tool_parameters.get("query"),
             inputs=inputs,
             response_mode="streaming",

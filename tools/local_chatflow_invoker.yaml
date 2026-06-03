@@ -13,18 +13,23 @@ description:
   llm: Invoke any chatflow through Dify internal API
 parameters:
   - name: app_id
-    type: string
+    type: app-selector
+    scope: chat
     required: true
     label:
-      en_US: App ID
-      zh_Hans: APP ID
-      pt_BR: App ID
+      en_US: Target App
+      zh_Hans: 目标应用
+      pt_BR: Target App
+    placeholder:
+      en_US: Select a Chatflow, Agent or Chatbot in this workspace
+      zh_Hans: 选择当前工作区内的 Chatflow、智能体或 Chatbot
+      pt_BR: Select a Chatflow, Agent or Chatbot in this workspace
     human_description:
-      en_US: The app ID of the chatflow to call, can be obtained from the URL of the Chatflow page in Dify
-      zh_Hans: 需要调用的Chatflow的APP ID，可以从Dify的Chatflow页面URL中获取
-      pt_BR: The app ID of the chatflow to call, can be obtained from the URL of the Chatflow page in Dify
-    llm_description: The app ID of the chatflow to call, can be obtained from the URL of the Chatflow page in Dify
-    form: llm
+      en_US: Select the app to invoke in the current Dify workspace (Chatflow, Agent, or Chatbot)
+      zh_Hans: 从当前工作区选择要调用的应用（Chatflow、智能体或 Chatbot）
+      pt_BR: Select the app to invoke in the current Dify workspace (Chatflow, Agent, or Chatbot)
+    llm_description: The app to invoke in the current Dify workspace
+    form: form
   - name: query
     type: string
     required: true
