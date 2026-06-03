@@ -69,14 +69,17 @@ parameters:
       zh_Hans: 是否保持会话上下文，以支持记忆功能
       pt_BR: Whether to keep the conversation context, to support memory function
     llm_description: Whether to keep the conversation context, to support memory function
-    form: llm
+    form: form
 
 output_schema:
   type: object
   properties:
     stream_output:
       type: string
-      description: The streaming output of the chatflow
+      description: Streaming text and citation block for Answer node
+    retriever_resources:
+      type: array
+      description: Knowledge base citations from the invoked chatflow (available on message_end)
 extra:
   python:
     source: tools/local_chatflow_invoker.py

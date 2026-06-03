@@ -74,7 +74,10 @@ output_schema:
   properties:
     stream_output:
       type: string
-      description: The streaming output of the chatflow
+      description: Streaming text and citation block for Answer node (Dify SSE format)
+    retriever_resources:
+      type: array
+      description: Knowledge base citations when the remote API returns Dify SSE message_end events
 extra:
   python:
     source: tools/universal_chatflow_invoker.py

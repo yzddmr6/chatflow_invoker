@@ -24,7 +24,7 @@ parameters:
       zh_Hans: 需要调用的远程Dify的URL，例如：http://127.0.0.1/v1/chat-messages
       pt_BR: The URL of the Dify instance to call, for example http://127.0.0.1/v1/chat-messages
     llm_description: The URL of the Dify instance to call, for example http://127.0.0.1/v1/chat-messages
-    form: llm
+    form: form
   - name: api_key
     type: string
     required: true
@@ -37,7 +37,7 @@ parameters:
       zh_Hans: 需要调用的远程Chatflow的API Key
       pt_BR: The API key of the Dify instance to call
     llm_description: The API key of the Dify instance to call
-    form: llm
+    form: form
   - name: query
     type: string
     required: true
@@ -76,7 +76,7 @@ parameters:
       zh_Hans: Chatflow用户标识，用于定义终端用户的身份，方便检索、统计。
       pt_BR: The user identifier for the chatflow
     llm_description: The user identifier for the chatflow
-    form: llm
+    form: form
   - name: keep_conversation
     type: boolean
     default: false
@@ -90,14 +90,17 @@ parameters:
       zh_Hans: 是否保持会话上下文，以支持记忆功能
       pt_BR: Whether to keep the conversation context, to support memory function
     llm_description: Whether to keep the conversation context, to support memory function
-    form: llm
+    form: form
 
 output_schema:
   type: object
   properties:
     stream_output:
       type: string
-      description: The streaming output of the chatflow
+      description: Streaming text and citation block for Answer node
+    retriever_resources:
+      type: array
+      description: Knowledge base citations from the invoked chatflow (available on message_end)
 extra:
   python:
     source: tools/remote_chatflow_invoker.py

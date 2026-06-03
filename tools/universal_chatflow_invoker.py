@@ -7,25 +7,26 @@ import json
 import requests
 from jsonpath_ng import parse
 
-# 导入 logging 和自定义处理器
 import logging
 from dify_plugin.config.logger_format import plugin_logger_handler
 
-# 使用自定义处理器设置日志
+from tools.stream_common import DifyChatflowStreamHandler, parse_dify_sse_line
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
-# logger.setLevel(logging.DEBUG)
 logger.addHandler(plugin_logger_handler)
 
 
 class UniversalChatflowInvokerTool(Tool):
     def _invoke(self, tool_parameters: dict[str, Any]) -> Generator[ToolInvokeMessage]:
         logger.info(f"tool_parameters: {json.dumps(tool_parameters, ensure_ascii=False)}")
-        if not tool_parameters.get("url_base") or \
-        not tool_parameters.get("body_json") or \
-        not tool_parameters.get("json_path"):
-            logger.error("URL base, header JSON, body JSON and JSON path are required")
-            raise ValueError("URL base, header JSON, body JSON and JSON path are required")
+        if (
+            not tool_parameters.get("url_base")
+            or not tool_parameters.get("body_json")
+            or not tool_parameters.get("json_path")
+        ):
+            logger.error("URL base, body JSON and JSON path are required")
+            raise ValueError("URL base, body JSON and JSON path are required")
 
         if tool_parameters.get("header_json"):
             try:
@@ -42,33 +43,30 @@ class UniversalChatflowInvokerTool(Tool):
             logger.error("Body JSON is not a valid JSON string")
             raise ValueError("Body JSON is not a valid JSON string")
 
-        url = tool_parameters.get('url_base')
-        json_path = tool_parameters.get("json_path")
-
+        url = tool_parameters.get("url_base")
+        json_path_expr = parse(tool_parameters.get("json_path"))
         header_json["Content-Type"] = "application/json"
-        
+
+        dify_handler = DifyChatflowStreamHandler(self)
+        dify_handler.configure_conversation(keep_conversation=False, save_key="")
+
         with requests.post(url, headers=header_json, json=body_json, stream=True, allow_redirects=True) as response:
-            if response.status_code == 200:
-                for line in response.iter_lines():
-                    try:
-                        line = line.decode("utf-8")
-                        # 查找第一个 "data:" 的位置
-                        prefix = "data:"
-                        prefix_index = line.find(prefix)
-                        if prefix_index != -1:
-                            # 提取从 "data:" 之后的JSON内容
-                            json_content = line[prefix_index + len(prefix):]
-                            data = json.loads(json_content.strip()) # OpenAI有空格，百炼没有空格
-                            logger.debug(f"data: {json.dumps(data, ensure_ascii=False)}")
-                            json_path_expr = parse(json_path)
-                            result = json_path_expr.find(data)
-                            if result:
-                                for match in result:
-                                    yield self.create_stream_variable_message("stream_output", match.value)
-                    except json.JSONDecodeError as e:
-                        continue
-            else:
+            if response.status_code != 200:
                 logger.error(f"Request failed with status code {response.status_code}: {response.text}")
                 raise Exception(
                     f"Request failed with status code {response.status_code}: {response.text}"
                 )
+
+            for line in response.iter_lines():
+                data = parse_dify_sse_line(line)
+                if not data:
+                    continue
+
+                logger.debug(f"data: {json.dumps(data, ensure_ascii=False)}")
+
+                if data.get("event"):
+                    yield from dify_handler.process_event(data)
+                    continue
+
+                for match in json_path_expr.find(data):
+                    yield self.create_stream_variable_message("stream_output", match.value)
