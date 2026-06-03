@@ -64,6 +64,19 @@ parameters:
       pt_BR: JSON string containing input parameters for the chatflow start node
     llm_description: JSON string containing input parameters for the chatflow start node
     form: llm
+  - name: files
+    type: files
+    required: false
+    label:
+      en_US: Files
+      zh_Hans: 上传文件
+      pt_BR: Files
+    human_description:
+      en_US: Optional files to send with the chat message, such as images or documents for multimodal understanding.
+      zh_Hans: 可选。随消息一起发送的文件，如图片或文档，用于多模态理解。
+      pt_BR: Optional files to send with the chat message, such as images or documents for multimodal understanding.
+    llm_description: Optional files to send with the chat message for multimodal understanding.
+    form: llm
   - name: user_id
     type: string
     required: true

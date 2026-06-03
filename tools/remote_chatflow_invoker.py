@@ -12,6 +12,7 @@ from dify_plugin.config.logger_format import plugin_logger_handler
 from tools.stream_common import (
     DifyChatflowStreamHandler,
     parse_dify_sse_line,
+    resolve_chat_files,
     resolve_parent_conversation_id,
     resolve_user_id,
 )
@@ -57,9 +58,10 @@ class RemoteChatflowInvokerTool(Tool):
             else:
                 logger.info(f"sub_conversation_id does not exist: {save_key} === {sub_conversation_id}")
 
+        files = resolve_chat_files(tool_parameters)
         logger.info(
             f"user_id: {user_id}, parent_conversation_id: {parent_conversation_id}, "
-            f"sub_conversation_id: {sub_conversation_id}"
+            f"sub_conversation_id: {sub_conversation_id}, files: {len(files)}"
         )
 
         headers = {
@@ -73,6 +75,8 @@ class RemoteChatflowInvokerTool(Tool):
             "conversation_id": sub_conversation_id,
             "user": user_id,
         }
+        if files:
+            payload["files"] = files
 
         handler = DifyChatflowStreamHandler(self)
         handler.configure_conversation(

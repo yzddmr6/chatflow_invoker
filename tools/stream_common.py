@@ -66,6 +66,90 @@ def resolve_parent_conversation_id(tool: Tool, tool_parameters: dict[str, Any]) 
     return getattr(tool.session, "conversation_id", "") or ""
 
 
+def infer_file_type(mime_type: str, explicit_type: str | None = None) -> str:
+    if explicit_type:
+        return explicit_type
+    if mime_type.startswith("image/"):
+        return "image"
+    if mime_type.startswith("audio/"):
+        return "audio"
+    if mime_type.startswith("video/"):
+        return "video"
+    return "document"
+
+
+def file_item_to_chat_payload(item: Any) -> dict[str, Any] | None:
+    """Convert a Dify plugin file parameter to chat-messages files payload."""
+    if item is None:
+        return None
+
+    if isinstance(item, dict):
+        data = item
+    elif hasattr(item, "model_dump"):
+        data = item.model_dump()
+    else:
+        fields = (
+            "type",
+            "transfer_method",
+            "related_id",
+            "id",
+            "upload_file_id",
+            "remote_url",
+            "url",
+            "mime_type",
+        )
+        data = {
+            field: getattr(item, field)
+            for field in fields
+            if hasattr(item, field) and getattr(item, field) is not None
+        }
+        if not data:
+            return None
+
+    transfer_method = str(data.get("transfer_method") or "local_file")
+    file_type = infer_file_type(
+        str(data.get("mime_type") or ""),
+        str(data.get("type")) if data.get("type") else None,
+    )
+
+    if transfer_method == "remote_url":
+        url = data.get("url") or data.get("remote_url")
+        if not url:
+            return None
+        return {
+            "type": file_type,
+            "transfer_method": "remote_url",
+            "url": str(url),
+        }
+
+    upload_file_id = data.get("upload_file_id") or data.get("related_id") or data.get("id")
+    if not upload_file_id:
+        return None
+
+    payload: dict[str, Any] = {
+        "type": file_type,
+        "transfer_method": transfer_method,
+        "upload_file_id": str(upload_file_id),
+    }
+    if transfer_method not in ("local_file", "tool_file"):
+        payload["transfer_method"] = "local_file"
+    return payload
+
+
+def resolve_chat_files(tool_parameters: dict[str, Any], param_name: str = "files") -> list[dict[str, Any]]:
+    raw = tool_parameters.get(param_name)
+    if not raw:
+        return []
+
+    items = raw if isinstance(raw, list) else [raw]
+    files: list[dict[str, Any]] = []
+    for item in items:
+        payload = file_item_to_chat_payload(item)
+        if payload:
+            files.append(payload)
+    return files
+
+
 def resolve_app_id(raw: Any) -> str:
     if raw is None:
         return ""

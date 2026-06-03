@@ -11,6 +11,7 @@ from dify_plugin.config.logger_format import plugin_logger_handler
 from tools.stream_common import (
     DifyChatflowStreamHandler,
     resolve_app_id,
+    resolve_chat_files,
     resolve_parent_conversation_id,
     resolve_user_id,
 )
@@ -57,9 +58,10 @@ class LocalChatflowInvokerTool(Tool):
             else:
                 logger.info(f"sub_conversation_id does not exist: {save_key} === {sub_conversation_id}")
 
+        files = resolve_chat_files(tool_parameters)
         logger.info(
             f"user_id: {user_id}, parent_conversation_id: {parent_conversation_id}, "
-            f"sub_conversation_id: {sub_conversation_id}"
+            f"sub_conversation_id: {sub_conversation_id}, files: {len(files)}"
         )
         invoke_kwargs: dict[str, Any] = {
             "app_id": app_id,
@@ -69,6 +71,8 @@ class LocalChatflowInvokerTool(Tool):
             "conversation_id": sub_conversation_id,
             "user": user_id,
         }
+        if files:
+            invoke_kwargs["files"] = files
         response = self.session.app.chat.invoke(**invoke_kwargs)
 
         handler = DifyChatflowStreamHandler(self)
