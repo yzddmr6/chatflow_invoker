@@ -8,7 +8,12 @@ import json
 import logging
 from dify_plugin.config.logger_format import plugin_logger_handler
 
-from tools.stream_common import DifyChatflowStreamHandler, resolve_app_id
+from tools.stream_common import (
+    DifyChatflowStreamHandler,
+    resolve_app_id,
+    resolve_parent_conversation_id,
+    resolve_user_id,
+)
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -33,12 +38,18 @@ class LocalChatflowInvokerTool(Tool):
         else:
             inputs = {}
 
+        user_id = resolve_user_id(tool_parameters)
+        if not user_id:
+            logger.error("user_id is required")
+            raise ValueError("user_id is required")
+
         keep_conversation = tool_parameters.get("keep_conversation", False)
         sub_conversation_id = ""
         save_key = ""
+        parent_conversation_id = resolve_parent_conversation_id(self, tool_parameters)
 
         if keep_conversation:
-            save_key = f"{self.session.conversation_id}:{app_id}"
+            save_key = f"{parent_conversation_id}:{app_id}"
             logger.info(f"save_key: {save_key}")
             if self.session.storage.exist(save_key):
                 sub_conversation_id = self.session.storage.get(save_key).decode("utf-8")
@@ -46,14 +57,19 @@ class LocalChatflowInvokerTool(Tool):
             else:
                 logger.info(f"sub_conversation_id does not exist: {save_key} === {sub_conversation_id}")
 
-        logger.info(f"sub_conversation_id: {sub_conversation_id}")
-        response = self.session.app.chat.invoke(
-            app_id=app_id,
-            query=tool_parameters.get("query"),
-            inputs=inputs,
-            response_mode="streaming",
-            conversation_id=sub_conversation_id,
+        logger.info(
+            f"user_id: {user_id}, parent_conversation_id: {parent_conversation_id}, "
+            f"sub_conversation_id: {sub_conversation_id}"
         )
+        invoke_kwargs: dict[str, Any] = {
+            "app_id": app_id,
+            "query": tool_parameters.get("query"),
+            "inputs": inputs,
+            "response_mode": "streaming",
+            "conversation_id": sub_conversation_id,
+            "user": user_id,
+        }
+        response = self.session.app.chat.invoke(**invoke_kwargs)
 
         handler = DifyChatflowStreamHandler(self)
         handler.configure_conversation(

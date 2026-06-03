@@ -54,6 +54,18 @@ def format_citations_for_stream(resources: list[Any]) -> str:
     return "\n\n---\n\n**引用**" + "".join(doc_lines) + "\n"
 
 
+def resolve_user_id(tool_parameters: dict[str, Any]) -> str:
+    user_id = tool_parameters.get("user_id") or tool_parameters.get("user") or ""
+    return str(user_id).strip()
+
+
+def resolve_parent_conversation_id(tool: Tool, tool_parameters: dict[str, Any]) -> str:
+    conversation_id = tool_parameters.get("conversation_id")
+    if conversation_id is not None and str(conversation_id).strip():
+        return str(conversation_id).strip()
+    return getattr(tool.session, "conversation_id", "") or ""
+
+
 def resolve_app_id(raw: Any) -> str:
     if raw is None:
         return ""

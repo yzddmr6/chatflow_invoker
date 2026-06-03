@@ -64,19 +64,32 @@ parameters:
       pt_BR: JSON string containing input parameters for the chatflow start node
     llm_description: JSON string containing input parameters for the chatflow start node
     form: llm
-  - name: user
+  - name: user_id
     type: string
     required: true
     label:
-      en_US: User
-      zh_Hans: User
-      pt_BR: User
+      en_US: User ID
+      zh_Hans: 用户ID
+      pt_BR: User ID
     human_description:
-      en_US: The user identifier for the chatflow
-      zh_Hans: Chatflow用户标识，用于定义终端用户的身份，方便检索、统计。
-      pt_BR: The user identifier for the chatflow
-    llm_description: The user identifier for the chatflow
-    form: form
+      en_US: Required. The unique user identifier for the remote chatflow. Recommended to use Dify's sys.user_id.
+      zh_Hans: 必填。远程 Chatflow 的用户唯一标识符。推荐使用 Dify 的 sys.user_id。
+      pt_BR: Required. The unique user identifier for the remote chatflow. Recommended to use Dify's sys.user_id.
+    llm_description: Required user identifier for the remote chatflow. Recommended to use Dify's sys.user_id.
+    form: llm
+  - name: conversation_id
+    type: string
+    required: false
+    label:
+      en_US: Conversation ID
+      zh_Hans: 会话ID
+      pt_BR: Conversation ID
+    human_description:
+      en_US: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
+      zh_Hans: 可选。启用 Keep Conversation 时用于会话上下文隔离的父会话标识符。推荐使用 Dify 的 sys.conversation_id。留空时使用当前插件会话的 conversation_id。
+      pt_BR: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
+    llm_description: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Leave empty to use the current plugin session conversation.
+    form: llm
   - name: keep_conversation
     type: boolean
     default: false

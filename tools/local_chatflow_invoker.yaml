@@ -56,6 +56,32 @@ parameters:
       pt_BR: JSON string containing input parameters for the chatflow start node
     llm_description: JSON string containing input parameters for the chatflow start node
     form: llm
+  - name: user_id
+    type: string
+    required: true
+    label:
+      en_US: User ID
+      zh_Hans: 用户ID
+      pt_BR: User ID
+    human_description:
+      en_US: Required. The unique user identifier. Recommended to use Dify's sys.user_id.
+      zh_Hans: 必填。用户的唯一标识符。推荐使用 Dify 的 sys.user_id。
+      pt_BR: Required. The unique user identifier. Recommended to use Dify's sys.user_id.
+    llm_description: Required user identifier. Recommended to use Dify's sys.user_id.
+    form: llm
+  - name: conversation_id
+    type: string
+    required: false
+    label:
+      en_US: Conversation ID
+      zh_Hans: 会话ID
+      pt_BR: Conversation ID
+    human_description:
+      en_US: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
+      zh_Hans: 可选。启用 Keep Conversation 时用于会话上下文隔离的父会话标识符。推荐使用 Dify 的 sys.conversation_id。留空时使用当前插件会话的 conversation_id。
+      pt_BR: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
+    llm_description: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Leave empty to use the current plugin session conversation.
+    form: llm
   - name: keep_conversation
     type: boolean
     required: true
