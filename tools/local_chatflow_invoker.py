@@ -10,8 +10,8 @@ from dify_plugin.config.logger_format import plugin_logger_handler
 
 from tools.stream_common import (
     DifyChatflowStreamHandler,
-    resolve_app_id,
     resolve_chat_files,
+    resolve_invoke_app_id,
     resolve_parent_conversation_id,
     resolve_user_id,
 )
@@ -25,10 +25,13 @@ class LocalChatflowInvokerTool(Tool):
     def _invoke(self, tool_parameters: dict[str, Any]) -> Generator[ToolInvokeMessage]:
         logger.info(f"tool_parameters: {json.dumps(tool_parameters, ensure_ascii=False)}")
 
-        app_id = resolve_app_id(tool_parameters.get("app_id"))
-        if not app_id or not tool_parameters.get("query"):
-            logger.error("App ID and query are required")
-            raise ValueError("App ID and query are required")
+        app_id = resolve_invoke_app_id(tool_parameters)
+        if not app_id:
+            logger.error("Either selected_app or app_id is required")
+            raise ValueError("Either selected_app or app_id is required")
+        if not tool_parameters.get("query"):
+            logger.error("Query is required")
+            raise ValueError("Query is required")
 
         if tool_parameters.get("inputs_json"):
             try:

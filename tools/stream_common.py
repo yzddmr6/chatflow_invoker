@@ -151,6 +151,7 @@ def resolve_chat_files(tool_parameters: dict[str, Any], param_name: str = "files
 
 
 def resolve_app_id(raw: Any) -> str:
+    """Normalize app-selector value or legacy mixed app_id payloads to a UUID string."""
     if raw is None:
         return ""
     if isinstance(raw, str):
@@ -168,6 +169,28 @@ def resolve_app_id(raw: Any) -> str:
         if "value" in raw:
             return resolve_app_id(raw["value"])
     return str(raw).strip()
+
+
+def resolve_invoke_app_id(tool_parameters: dict[str, Any]) -> str:
+    """
+    Resolve target app from manual app_id string and/or selected_app app-selector.
+    Manual app_id takes precedence when both are provided.
+    """
+    manual_app_id = tool_parameters.get("app_id")
+    if isinstance(manual_app_id, str):
+        manual_app_id = manual_app_id.strip()
+        if manual_app_id:
+            return manual_app_id
+
+    selected_app_id = resolve_app_id(tool_parameters.get("selected_app"))
+    if selected_app_id:
+        return selected_app_id
+
+    # Backward compatibility: app_id may still be passed as app-selector object.
+    if manual_app_id is not None and not isinstance(manual_app_id, str):
+        return resolve_app_id(manual_app_id)
+
+    return ""
 
 
 def parse_dify_sse_line(line: str | bytes) -> dict[str, Any] | None:

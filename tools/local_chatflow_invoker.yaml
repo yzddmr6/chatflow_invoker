@@ -12,23 +12,40 @@ description:
     pt_BR: Invoke any chatflow through Dify internal API
   llm: Invoke any chatflow through Dify internal API
 parameters:
-  - name: app_id
+  - name: selected_app
     type: app-selector
     scope: chat
-    required: true
+    required: false
     label:
-      en_US: Target App
-      zh_Hans: 目标应用
-      pt_BR: Target App
+      en_US: Select App
+      zh_Hans: 选择应用
+      pt_BR: Select App
     placeholder:
       en_US: Select a Chatflow, Agent or Chatbot in this workspace
-      zh_Hans: 选择当前工作区内的 Chatflow、智能体或 Chatbot
+      zh_Hans: 从当前工作区选择 Chatflow、智能体或 Chatbot
       pt_BR: Select a Chatflow, Agent or Chatbot in this workspace
     human_description:
-      en_US: Select the app to invoke in the current Dify workspace (Chatflow, Agent, or Chatbot)
-      zh_Hans: 从当前工作区选择要调用的应用（Chatflow、智能体或 Chatbot）
-      pt_BR: Select the app to invoke in the current Dify workspace (Chatflow, Agent, or Chatbot)
+      en_US: Pick an existing app from the workspace. Leave empty if you provide App ID manually.
+      zh_Hans: 从工作区选择已有应用。若已手动填写 App ID，可留空。
+      pt_BR: Pick an existing app from the workspace. Leave empty if you provide App ID manually.
     llm_description: The app to invoke in the current Dify workspace
+    form: form
+  - name: app_id
+    type: string
+    required: false
+    label:
+      en_US: App ID
+      zh_Hans: App ID
+      pt_BR: App ID
+    placeholder:
+      en_US: e.g. f011f58c-b1ce-4a9b-89b2-f39fce8466a8
+      zh_Hans: 例如 f011f58c-b1ce-4a9b-89b2-f39fce8466a8
+      pt_BR: e.g. f011f58c-b1ce-4a9b-89b2-f39fce8466a8
+    human_description:
+      en_US: Manually enter the app UUID from the Chatflow URL. Takes precedence over Select App when both are set.
+      zh_Hans: 手动填写 Chatflow 页面 URL 中的 App ID。若与「选择应用」同时填写，以本项为准。
+      pt_BR: Manually enter the app UUID from the Chatflow URL. Takes precedence over Select App when both are set.
+    llm_description: The app UUID to invoke. Use this or selected_app; manual app_id wins if both are provided.
     form: form
   - name: query
     type: string
