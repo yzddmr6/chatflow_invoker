@@ -4,12 +4,16 @@ import json
 import logging
 import uuid
 from collections.abc import Generator
-from typing import Any
+from typing import Any, Literal
 
 from dify_plugin import Tool
 from dify_plugin.entities.tool import ToolInvokeMessage
 
 logger = logging.getLogger(__name__)
+
+HISTORY_KEY_SUFFIX = ":history"
+MAX_HISTORY_TURNS = 10
+MemoryStrategy = Literal["history", "native"]
 
 
 def is_valid_uuid(value: str) -> bool:
@@ -20,25 +24,53 @@ def is_valid_uuid(value: str) -> bool:
         return False
 
 
-def is_unresolved_template(value: str) -> bool:
-    stripped = value.strip()
-    return stripped.startswith("{{") and stripped.endswith("}}")
+def as_bool(value: Any, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes", "y"}
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return default
+
+
+def resolve_user_id(tool_parameters: dict[str, Any]) -> str:
+    user_id = tool_parameters.get("user_id") or tool_parameters.get("user") or ""
+    return str(user_id).strip()
+
+
+def resolve_parent_conversation_id(tool: Tool, tool_parameters: dict[str, Any]) -> str:
+    conversation_id = tool_parameters.get("conversation_id")
+    if conversation_id is not None and str(conversation_id).strip():
+        return str(conversation_id).strip()
+    return getattr(tool.session, "conversation_id", "") or ""
+
+
+def build_memory_save_key(
+    parent_conversation_id: str,
+    user_id: str,
+    target_key: str,
+    *,
+    strategy: MemoryStrategy,
+) -> str:
+    parent = parent_conversation_id.strip() or "_parent"
+    user = user_id.strip() or "_user"
+    base = f"{parent}:{user}:{target_key.strip()}"
+    return base + HISTORY_KEY_SUFFIX if strategy == "history" else base
 
 
 def normalize_invoke_user_id(user_id: str) -> str | None:
-    """
-    Plugin reverse invoke looks up EndUser by internal UUID.
-    sys.user_id is often a session/external id string and must not be passed as user.
-    """
+    """Plugin reverse invoke only accepts EndUser UUID as user."""
     value = (user_id or "").strip()
-    if not value or is_unresolved_template(value):
+    if not value:
+        return None
+    if value.startswith("{{") and value.endswith("}}"):
         return None
     if is_valid_uuid(value):
         return value
 
     logger.warning(
-        "user_id %r is not an EndUser UUID; omitting user so Dify creates a default end user "
-        "for the target app. For per-user isolation on remote APIs, use remote_chatflow_invoker.",
+        "user_id %r is not an EndUser UUID; omitting user for local reverse invoke.",
         value,
     )
     return None
@@ -53,65 +85,65 @@ def normalize_invoke_conversation_id(conversation_id: str | None) -> str | None:
     if is_valid_uuid(value):
         return value
 
-    logger.warning("conversation_id %r is not a valid UUID; starting a new sub-conversation", value)
+    logger.warning("conversation_id %r is not a valid UUID; omitting conversation_id", value)
     return None
 
 
-def clear_sub_conversation_cache(tool: Tool, save_key: str) -> None:
+def prepare_memory_state(
+    tool: Tool,
+    *,
+    keep_conversation: Any,
+    tool_parameters: dict[str, Any],
+    target_key: str,
+    strategy: MemoryStrategy,
+) -> tuple[bool, str, str, str]:
+    """
+    Return keep_conversation, save_key, parent_conversation_id, cached_id.
+
+    cached_id meaning:
+    - native: sub_conversation_id for Service API
+    - history: unused (empty string)
+    """
+    keep = as_bool(keep_conversation)
+    parent_conversation_id = resolve_parent_conversation_id(tool, tool_parameters)
+    if not keep:
+        return False, "", parent_conversation_id, ""
+
+    user_id = resolve_user_id(tool_parameters)
+    save_key = build_memory_save_key(parent_conversation_id, user_id, target_key, strategy=strategy)
+
+    if strategy == "history":
+        turns = load_conversation_history(tool, save_key)
+        logger.info("history cache key=%s, cached_turns=%s", save_key, len(turns))
+        return keep, save_key, parent_conversation_id, ""
+
+    cached_id = _load_storage_text(tool, save_key)
+    if cached_id and not is_valid_uuid(cached_id):
+        logger.warning("cached sub_conversation_id %r is invalid; clearing key=%s", cached_id, save_key)
+        _delete_storage(tool, save_key)
+        cached_id = ""
+
+    logger.info(
+        "conversation cache key=%s, cached_sub_conversation_id=%s",
+        save_key,
+        cached_id or "(empty)",
+    )
+    return keep, save_key, parent_conversation_id, cached_id
+
+
+def _load_storage_text(tool: Tool, save_key: str) -> str:
+    if not save_key or not tool.session.storage.exist(save_key):
+        return ""
+    return tool.session.storage.get(save_key).decode("utf-8")
+
+
+def _delete_storage(tool: Tool, save_key: str) -> None:
     if not save_key or not tool.session.storage.exist(save_key):
         return
     try:
         tool.session.storage.delete(save_key)
-        logger.info("cleared cached sub_conversation_id for key=%s", save_key)
     except Exception as e:
-        logger.error("failed to clear sub_conversation_id cache: %s", e)
-
-
-def invoke_local_chat_app(
-    session: Any,
-    *,
-    app_id: str,
-    query: str,
-    inputs: dict[str, Any] | None = None,
-    user_id: str | None = None,
-    conversation_id: str | None = None,
-    files: list[dict[str, Any]] | None = None,
-) -> Generator[dict[str, Any], None, None]:
-    """Invoke a chat/advanced-chat app via plugin backwards invocation (supports files)."""
-    from dify_plugin.core.entities.invocation import InvokeType
-    from dify_plugin.invocations.app.chat import ChatAppInvocation
-
-    request: dict[str, Any] = {
-        "app_id": app_id,
-        "query": query,
-        "inputs": inputs or {},
-        "response_mode": "streaming",
-        "files": files or [],
-    }
-
-    normalized_user = normalize_invoke_user_id(user_id or "")
-    if normalized_user:
-        request["user"] = normalized_user
-
-    normalized_conversation_id = normalize_invoke_conversation_id(conversation_id)
-    if normalized_conversation_id:
-        request["conversation_id"] = normalized_conversation_id
-
-    logger.info("local chat invoke request: %s", json.dumps(request, ensure_ascii=False))
-    chat = ChatAppInvocation(session)
-    return chat._backwards_invoke(InvokeType.App, dict, request)
-
-
-HISTORY_KEY_SUFFIX = ":history"
-MAX_HISTORY_TURNS = 10
-
-
-def build_history_save_key(
-    parent_conversation_id: str,
-    user_id: str,
-    target_key: str,
-) -> str:
-    return build_conversation_save_key(parent_conversation_id, user_id, target_key) + HISTORY_KEY_SUFFIX
+        logger.error("failed to delete storage key %s: %s", save_key, e)
 
 
 def load_conversation_history(tool: Tool, save_key: str) -> list[dict[str, str]]:
@@ -173,10 +205,7 @@ def build_query_with_history(current_query: str, turns: list[dict[str, str]]) ->
     if not turns:
         return current_query
 
-    lines = [
-        "以下是此前对话记录，请结合上下文回答当前问题。",
-        "",
-    ]
+    lines = ["以下是此前对话记录，请结合上下文回答当前问题。", ""]
     for turn in turns[-MAX_HISTORY_TURNS:]:
         lines.append(f"用户：{turn['user']}")
         lines.append(f"助手：{turn['assistant']}")
@@ -185,29 +214,54 @@ def build_query_with_history(current_query: str, turns: list[dict[str, str]]) ->
     return "\n".join(lines)
 
 
-def prepare_history_state(
-    tool: Tool,
+def invoke_local_chat_app(
+    session: Any,
     *,
-    keep_conversation: Any,
-    tool_parameters: dict[str, Any],
-    target_key: str,
-) -> tuple[bool, str, str]:
-    """Return keep_conversation, history_save_key, parent_conversation_id."""
-    keep = as_bool(keep_conversation)
-    parent_conversation_id = resolve_parent_conversation_id(tool, tool_parameters)
-    user_id = resolve_user_id(tool_parameters)
-    history_save_key = ""
+    app_id: str,
+    query: str,
+    inputs: dict[str, Any] | None = None,
+    user_id: str | None = None,
+    conversation_id: str | None = None,
+    files: list[dict[str, Any]] | None = None,
+) -> Generator[dict[str, Any], None, None]:
+    """Invoke chat app via backwards invocation. Uses invoke() unless files are present."""
+    from dify_plugin.core.entities.invocation import InvokeType
+    from dify_plugin.invocations.app.chat import ChatAppInvocation
 
-    if keep:
-        history_save_key = build_history_save_key(parent_conversation_id, user_id, target_key)
-        turns = load_conversation_history(tool, history_save_key)
-        logger.info(
-            "history cache key=%s, cached_turns=%s",
-            history_save_key,
-            len(turns),
-        )
+    chat = ChatAppInvocation(session)
+    normalized_user = normalize_invoke_user_id(user_id or "")
+    normalized_conversation_id = normalize_invoke_conversation_id(conversation_id)
+    file_list = files or []
 
-    return keep, history_save_key, parent_conversation_id
+    if file_list:
+        request: dict[str, Any] = {
+            "app_id": app_id,
+            "query": query,
+            "inputs": inputs or {},
+            "response_mode": "streaming",
+            "files": file_list,
+        }
+        if normalized_user:
+            request["user"] = normalized_user
+        if normalized_conversation_id:
+            request["conversation_id"] = normalized_conversation_id
+        logger.info("local chat invoke request: %s", json.dumps(request, ensure_ascii=False))
+        return chat._backwards_invoke(InvokeType.App, dict, request)
+
+    logger.info(
+        "local chat invoke: app_id=%s, conversation_id=%s, has_user=%s",
+        app_id,
+        normalized_conversation_id,
+        bool(normalized_user),
+    )
+    return chat.invoke(
+        app_id=app_id,
+        query=query,
+        inputs=inputs or {},
+        response_mode="streaming",
+        conversation_id=normalized_conversation_id,
+        user=normalized_user,
+    )
 
 
 def extract_retriever_resources(data: dict[str, Any]) -> list[Any]:
@@ -251,78 +305,6 @@ def format_citations_for_stream(resources: list[Any]) -> str:
         return ""
 
     return "\n\n---\n\n**引用**" + "".join(doc_lines) + "\n"
-
-
-def resolve_user_id(tool_parameters: dict[str, Any]) -> str:
-    user_id = tool_parameters.get("user_id") or tool_parameters.get("user") or ""
-    return str(user_id).strip()
-
-
-def as_bool(value: Any, default: bool = False) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in {"true", "1", "yes", "y"}
-    if isinstance(value, (int, float)):
-        return bool(value)
-    return default
-
-
-def resolve_parent_conversation_id(tool: Tool, tool_parameters: dict[str, Any]) -> str:
-    conversation_id = tool_parameters.get("conversation_id")
-    if conversation_id is not None and str(conversation_id).strip():
-        return str(conversation_id).strip()
-    return getattr(tool.session, "conversation_id", "") or ""
-
-
-def build_conversation_save_key(
-    parent_conversation_id: str,
-    user_id: str,
-    target_key: str,
-) -> str:
-    parent = parent_conversation_id.strip() or "_parent"
-    user = user_id.strip() or "_user"
-    return f"{parent}:{user}:{target_key.strip()}"
-
-
-def load_sub_conversation_id(tool: Tool, save_key: str) -> str:
-    if not save_key or not tool.session.storage.exist(save_key):
-        return ""
-    return tool.session.storage.get(save_key).decode("utf-8")
-
-
-def prepare_conversation_state(
-    tool: Tool,
-    *,
-    keep_conversation: Any,
-    tool_parameters: dict[str, Any],
-    target_key: str,
-) -> tuple[bool, str, str, str]:
-    """Return keep_conversation, save_key, sub_conversation_id, parent_conversation_id."""
-    keep = as_bool(keep_conversation)
-    parent_conversation_id = resolve_parent_conversation_id(tool, tool_parameters)
-    user_id = resolve_user_id(tool_parameters)
-    save_key = ""
-    sub_conversation_id = ""
-
-    if keep:
-        save_key = build_conversation_save_key(parent_conversation_id, user_id, target_key)
-        sub_conversation_id = load_sub_conversation_id(tool, save_key)
-        if sub_conversation_id and not is_valid_uuid(sub_conversation_id):
-            logger.warning(
-                "cached sub_conversation_id %r is invalid; clearing cache key=%s",
-                sub_conversation_id,
-                save_key,
-            )
-            clear_sub_conversation_cache(tool, save_key)
-            sub_conversation_id = ""
-        logger.info(
-            "conversation cache key=%s, cached_sub_conversation_id=%s",
-            save_key,
-            sub_conversation_id or "(empty)",
-        )
-
-    return keep, save_key, sub_conversation_id, parent_conversation_id
 
 
 def infer_file_type(mime_type: str, explicit_type: str | None = None) -> str:
@@ -431,10 +413,7 @@ def resolve_app_id(raw: Any) -> str:
 
 
 def resolve_invoke_app_id(tool_parameters: dict[str, Any]) -> str:
-    """
-    Resolve target app from manual app_id string and/or selected_app app-selector.
-    Manual app_id takes precedence when both are provided.
-    """
+    """Resolve target app; manual app_id takes precedence over selected_app."""
     manual_app_id = tool_parameters.get("app_id")
     if isinstance(manual_app_id, str):
         manual_app_id = manual_app_id.strip()
@@ -445,7 +424,6 @@ def resolve_invoke_app_id(tool_parameters: dict[str, Any]) -> str:
     if selected_app_id:
         return selected_app_id
 
-    # Backward compatibility: app_id may still be passed as app-selector object.
     if manual_app_id is not None and not isinstance(manual_app_id, str):
         return resolve_app_id(manual_app_id)
 
@@ -487,7 +465,7 @@ class DifyChatflowStreamHandler:
     def __init__(self, tool: Tool) -> None:
         self._tool = tool
         self.retriever_emitted = False
-        self.memory_mode = "none"
+        self.memory_mode: Literal["none", "history", "native"] = "none"
         self.save_key = ""
         self.invoked_conversation_id = ""
         self._persisted_conversation_id = ""
@@ -495,36 +473,24 @@ class DifyChatflowStreamHandler:
         self._assistant_chunks: list[str] = []
         self._history_persisted = False
 
-    def configure_conversation(
+    def configure_memory(
         self,
         *,
         keep_conversation: bool,
         save_key: str,
+        strategy: MemoryStrategy | Literal["none"] = "none",
+        current_query: str = "",
         invoked_conversation_id: str = "",
     ) -> None:
-        """Native conversation_id memory (for Service API / remote invoker)."""
-        self.memory_mode = "native" if keep_conversation else "none"
-        self.save_key = save_key
-        self.invoked_conversation_id = invoked_conversation_id or ""
-        self._persisted_conversation_id = ""
-        self._current_query = ""
-        self._assistant_chunks = []
-        self._history_persisted = False
-        self.retriever_emitted = False
+        if keep_conversation and strategy in ("history", "native"):
+            self.memory_mode = strategy
+        else:
+            self.memory_mode = "none"
 
-    def configure_history(
-        self,
-        *,
-        keep_conversation: bool,
-        history_save_key: str,
-        current_query: str,
-    ) -> None:
-        """Plugin-storage history memory (for local backwards invoke)."""
-        self.memory_mode = "history" if keep_conversation else "none"
-        self.save_key = history_save_key
-        self.invoked_conversation_id = ""
+        self.save_key = save_key
+        self.invoked_conversation_id = invoked_conversation_id if strategy == "native" else ""
+        self._current_query = current_query if strategy == "history" else ""
         self._persisted_conversation_id = ""
-        self._current_query = current_query
         self._assistant_chunks = []
         self._history_persisted = False
         self.retriever_emitted = False
@@ -542,7 +508,7 @@ class DifyChatflowStreamHandler:
             self._tool.session.storage.set(self.save_key, value.encode("utf-8"))
             logger.info("saved sub_conversation_id: %s === %s", self.save_key, value)
         except Exception as e:
-            logger.error(f"Error saving sub_conversation_id: {e}")
+            logger.error("Error saving sub_conversation_id: %s", e)
 
     def _persist_history_turn(self) -> None:
         if self.memory_mode != "history" or not self.save_key or self._history_persisted:
@@ -586,5 +552,5 @@ class DifyChatflowStreamHandler:
 
         elif event == "error":
             message = data.get("message", "Unknown error")
-            logger.error(f"Error: {message}")
+            logger.error("Error: %s", message)
             raise Exception(message)

@@ -12,7 +12,7 @@ from dify_plugin.config.logger_format import plugin_logger_handler
 from tools.stream_common import (
     DifyChatflowStreamHandler,
     parse_dify_sse_line,
-    prepare_conversation_state,
+    prepare_memory_state,
     resolve_chat_files,
     resolve_user_id,
 )
@@ -44,11 +44,12 @@ class RemoteChatflowInvokerTool(Tool):
             raise ValueError("user_id is required")
 
         url = tool_parameters.get("url_base")
-        keep_conversation, save_key, sub_conversation_id, parent_conversation_id = prepare_conversation_state(
+        keep_conversation, save_key, parent_conversation_id, sub_conversation_id = prepare_memory_state(
             self,
             keep_conversation=tool_parameters.get("keep_conversation", False),
             tool_parameters=tool_parameters,
             target_key=str(url),
+            strategy="native",
         )
 
         files = resolve_chat_files(tool_parameters)
@@ -72,9 +73,10 @@ class RemoteChatflowInvokerTool(Tool):
             payload["files"] = files
 
         handler = DifyChatflowStreamHandler(self)
-        handler.configure_conversation(
+        handler.configure_memory(
             keep_conversation=keep_conversation,
             save_key=save_key,
+            strategy="native",
             invoked_conversation_id=sub_conversation_id,
         )
 

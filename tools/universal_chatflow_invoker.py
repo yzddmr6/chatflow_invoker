@@ -48,7 +48,7 @@ class UniversalChatflowInvokerTool(Tool):
         header_json["Content-Type"] = "application/json"
 
         dify_handler = DifyChatflowStreamHandler(self)
-        dify_handler.configure_conversation(keep_conversation=False, save_key="")
+        dify_handler.configure_memory(keep_conversation=False, save_key="")
 
         with requests.post(url, headers=header_json, json=body_json, stream=True, allow_redirects=True) as response:
             if response.status_code != 200:
