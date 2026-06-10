@@ -88,16 +88,16 @@ parameters:
     form: llm
   - name: user_id
     type: string
-    required: true
+    required: false
     label:
       en_US: User ID
       zh_Hans: 用户ID
       pt_BR: User ID
     human_description:
-      en_US: Required. The unique user identifier. Recommended to use Dify's sys.user_id.
-      zh_Hans: 必填。用户的唯一标识符。推荐使用 Dify 的 sys.user_id。
-      pt_BR: Required. The unique user identifier. Recommended to use Dify's sys.user_id.
-    llm_description: Required user identifier. Recommended to use Dify's sys.user_id.
+      en_US: Optional. Plugin reverse invoke only accepts EndUser UUID. sys.user_id is often a session string and will be ignored automatically; leave empty to use the target app's default end user.
+      zh_Hans: 可选。插件反向调用仅接受 EndUser 的 UUID。sys.user_id 通常是会话字符串，会自动忽略；留空则由子应用创建默认终端用户。
+      pt_BR: Optional. Plugin reverse invoke only accepts EndUser UUID. sys.user_id is often a session string and will be ignored automatically; leave empty to use the target app's default end user.
+    llm_description: Optional EndUser UUID for local reverse invoke. Non-UUID values such as sys.user_id are ignored.
     form: llm
   - name: conversation_id
     type: string
@@ -106,12 +106,16 @@ parameters:
       en_US: Conversation ID
       zh_Hans: 会话ID
       pt_BR: Conversation ID
+    placeholder:
+      en_US: "{{#sys.conversation_id#}}"
+      zh_Hans: "{{#sys.conversation_id#}}"
+      pt_BR: "{{#sys.conversation_id#}}"
     human_description:
-      en_US: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
-      zh_Hans: 可选。启用 Keep Conversation 时用于会话上下文隔离的父会话标识符。推荐使用 Dify 的 sys.conversation_id。留空时使用当前插件会话的 conversation_id。
-      pt_BR: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
-    llm_description: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Leave empty to use the current plugin session conversation.
-    form: llm
+      en_US: Required for Keep Conversation. Map to sys.conversation_id so each parent chat session keeps its own history cache.
+      zh_Hans: 启用 Keep Conversation 时建议必填，绑定 sys.conversation_id，按父会话隔离插件侧对话历史缓存。
+      pt_BR: Required for Keep Conversation. Map to sys.conversation_id so each parent chat session keeps its own history cache.
+    llm_description: Parent conversation identifier for session isolation when Keep Conversation is enabled. Use sys.conversation_id.
+    form: form
   - name: keep_conversation
     type: boolean
     required: true
@@ -121,10 +125,10 @@ parameters:
       zh_Hans: Keep Conversation
       pt_BR: Keep Conversation
     human_description:
-      en_US: Whether to keep the conversation context, to support memory function
-      zh_Hans: 是否保持会话上下文，以支持记忆功能
-      pt_BR: Whether to keep the conversation context, to support memory function
-    llm_description: Whether to keep the conversation context, to support memory function
+      en_US: Keep multi-turn context via plugin storage history injection (compatible with all Dify versions). Requires conversation_id mapped to sys.conversation_id. Does not restore Chatflow conversation variables.
+      zh_Hans: 通过插件存储注入对话历史实现多轮记忆（兼容各 Dify 版本）。需将 conversation_id 绑定 sys.conversation_id。无法恢复 Chatflow 会话变量状态。
+      pt_BR: Keep multi-turn context via plugin storage history injection (compatible with all Dify versions). Requires conversation_id mapped to sys.conversation_id. Does not restore Chatflow conversation variables.
+    llm_description: Whether to keep multi-turn context using plugin-side conversation history for local invoke.
     form: form
 
 output_schema:
