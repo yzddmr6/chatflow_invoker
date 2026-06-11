@@ -10,6 +10,7 @@ from dify_plugin.config.logger_format import plugin_logger_handler
 
 from tools.stream_common import (
     DifyChatflowStreamHandler,
+    as_bool,
     build_query_with_history,
     invoke_local_chat_app,
     load_conversation_history,
@@ -80,6 +81,7 @@ class LocalChatflowInvokerTool(Tool):
             save_key=history_save_key,
             strategy="history",
             current_query=current_query,
+            show_tool_trace=as_bool(tool_parameters.get("show_tool_trace"), default=False),
         )
 
         response = invoke_local_chat_app(

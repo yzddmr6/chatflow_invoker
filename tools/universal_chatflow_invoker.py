@@ -10,7 +10,7 @@ from jsonpath_ng import parse
 import logging
 from dify_plugin.config.logger_format import plugin_logger_handler
 
-from tools.stream_common import DifyChatflowStreamHandler, parse_dify_sse_line
+from tools.stream_common import DifyChatflowStreamHandler, as_bool, parse_dify_sse_line
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -48,7 +48,11 @@ class UniversalChatflowInvokerTool(Tool):
         header_json["Content-Type"] = "application/json"
 
         dify_handler = DifyChatflowStreamHandler(self)
-        dify_handler.configure_memory(keep_conversation=False, save_key="")
+        dify_handler.configure_memory(
+            keep_conversation=False,
+            save_key="",
+            show_tool_trace=as_bool(tool_parameters.get("show_tool_trace"), default=False),
+        )
 
         with requests.post(url, headers=header_json, json=body_json, stream=True, allow_redirects=True) as response:
             if response.status_code != 200:

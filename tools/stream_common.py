@@ -307,6 +307,123 @@ def format_citations_for_stream(resources: list[Any]) -> str:
     return "\n\n---\n\n**引用**" + "".join(doc_lines) + "\n"
 
 
+TRACE_TOOL_NODE_TYPES = frozenset({"tool", "agent"})
+TRACE_TEXT_LIMIT = 800
+
+
+def _truncate_trace_text(value: Any, limit: int = TRACE_TEXT_LIMIT) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        text = value.strip()
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False)
+        except TypeError:
+            text = str(value)
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}..."
+
+
+def _event_payload(data: dict[str, Any]) -> dict[str, Any]:
+    inner = data.get("data")
+    return inner if isinstance(inner, dict) else data
+
+
+def format_agent_thought_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+    thought_id = str(data.get("id") or "")
+    parts: list[str] = []
+
+    thought = str(data.get("thought") or "").strip()
+    if thought and f"{thought_id}:thought" not in seen:
+        seen.add(f"{thought_id}:thought")
+        parts.append(f"💭 {thought}")
+
+    tool = str(data.get("tool") or "").strip()
+    tool_input = str(data.get("tool_input") or "").strip()
+    if tool and f"{thought_id}:tool" not in seen:
+        seen.add(f"{thought_id}:tool")
+        parts.append(f"🔧 调用工具: {tool}")
+        if tool_input:
+            parts.append(f"📥 参数: {_truncate_trace_text(tool_input)}")
+
+    observation = str(data.get("observation") or "").strip()
+    if observation and f"{thought_id}:observation" not in seen:
+        seen.add(f"{thought_id}:observation")
+        parts.append(f"📤 工具结果: {_truncate_trace_text(observation)}")
+
+    if not parts:
+        return ""
+    return "\n".join(parts) + "\n\n"
+
+
+def format_agent_log_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+    payload = _event_payload(data)
+    log_id = str(payload.get("id") or "")
+    status = str(payload.get("status") or "").strip()
+    dedupe_key = f"{log_id}:{status}"
+    if not log_id or dedupe_key in seen:
+        return ""
+    seen.add(dedupe_key)
+
+    label = str(payload.get("label") or "步骤").strip()
+    error = str(payload.get("error") or "").strip()
+    inner = payload.get("data")
+    lines = [f"▶ {label}" + (f" ({status})" if status else "")]
+
+    if isinstance(inner, dict):
+        for key in ("thought", "action", "action_input", "observation", "tool", "tool_input", "text", "output"):
+            value = inner.get(key)
+            if value:
+                lines.append(f"  {key}: {_truncate_trace_text(value)}")
+    elif inner:
+        lines.append(f"  {_truncate_trace_text(inner)}")
+
+    if error:
+        lines.append(f"  error: {_truncate_trace_text(error)}")
+
+    return "\n".join(lines) + "\n\n"
+
+
+def format_node_started_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+    payload = _event_payload(data)
+    node_type = str(payload.get("node_type") or "").strip().lower()
+    if node_type not in TRACE_TOOL_NODE_TYPES:
+        return ""
+
+    node_key = str(payload.get("id") or payload.get("node_id") or "")
+    if not node_key or f"start:{node_key}" in seen:
+        return ""
+    seen.add(f"start:{node_key}")
+
+    title = str(payload.get("title") or node_type).strip()
+    return f"🚀 节点开始: {title} ({node_type})\n\n"
+
+
+def format_node_finished_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+    payload = _event_payload(data)
+    node_type = str(payload.get("node_type") or "").strip().lower()
+    if node_type not in TRACE_TOOL_NODE_TYPES:
+        return ""
+
+    node_key = str(payload.get("id") or payload.get("node_id") or "")
+    if not node_key or f"finish:{node_key}" in seen:
+        return ""
+    seen.add(f"finish:{node_key}")
+
+    title = str(payload.get("title") or node_type).strip()
+    status = str(payload.get("status") or "").strip()
+    lines = [f"✅ 节点完成: {title} ({node_type})" + (f" [{status}]" if status else "")]
+
+    for field, label in (("inputs", "输入"), ("outputs", "输出"), ("error", "错误")):
+        value = payload.get(field)
+        if value:
+            lines.append(f"  {label}: {_truncate_trace_text(value)}")
+
+    return "\n".join(lines) + "\n\n"
+
+
 def infer_file_type(mime_type: str, explicit_type: str | None = None) -> str:
     if explicit_type:
         return explicit_type
@@ -472,6 +589,9 @@ class DifyChatflowStreamHandler:
         self._current_query = ""
         self._assistant_chunks: list[str] = []
         self._history_persisted = False
+        self.show_tool_trace = False
+        self._tool_trace_chunks: list[str] = []
+        self._trace_seen: set[str] = set()
 
     def configure_memory(
         self,
@@ -481,6 +601,7 @@ class DifyChatflowStreamHandler:
         strategy: MemoryStrategy | Literal["none"] = "none",
         current_query: str = "",
         invoked_conversation_id: str = "",
+        show_tool_trace: bool = False,
     ) -> None:
         if keep_conversation and strategy in ("history", "native"):
             self.memory_mode = strategy
@@ -494,6 +615,16 @@ class DifyChatflowStreamHandler:
         self._assistant_chunks = []
         self._history_persisted = False
         self.retriever_emitted = False
+        self.show_tool_trace = show_tool_trace
+        self._tool_trace_chunks = []
+        self._trace_seen = set()
+
+    def _emit_tool_trace(self, text: str) -> Generator[ToolInvokeMessage]:
+        if not self.show_tool_trace or not text:
+            return
+        self._tool_trace_chunks.append(text)
+        yield self._tool.create_stream_variable_message("stream_output", text)
+        yield self._tool.create_stream_variable_message("tool_trace", text)
 
     def _persist_sub_conversation_id(self, conversation_id: Any) -> None:
         if self.memory_mode != "native" or not self.save_key or self.invoked_conversation_id:
@@ -532,7 +663,23 @@ class DifyChatflowStreamHandler:
         if event == "message_end":
             self._persist_sub_conversation_id(data.get("conversation_id"))
 
-        if event in ("agent_message", "message"):
+        if event == "agent_thought":
+            trace = format_agent_thought_trace(data, seen=self._trace_seen)
+            yield from self._emit_tool_trace(trace)
+
+        elif event == "agent_log":
+            trace = format_agent_log_trace(data, seen=self._trace_seen)
+            yield from self._emit_tool_trace(trace)
+
+        elif event == "node_started":
+            trace = format_node_started_trace(data, seen=self._trace_seen)
+            yield from self._emit_tool_trace(trace)
+
+        elif event == "node_finished":
+            trace = format_node_finished_trace(data, seen=self._trace_seen)
+            yield from self._emit_tool_trace(trace)
+
+        elif event in ("agent_message", "message"):
             content = data.get("answer", "")
             if content:
                 if self.memory_mode == "history":
@@ -541,6 +688,8 @@ class DifyChatflowStreamHandler:
 
         elif event == "message_end":
             self._persist_history_turn()
+            if self._tool_trace_chunks and self.show_tool_trace:
+                yield self._tool.create_variable_message("tool_trace", "".join(self._tool_trace_chunks))
             if not self.retriever_emitted:
                 resources = extract_retriever_resources(data)
                 if resources:

@@ -11,6 +11,7 @@ from dify_plugin.config.logger_format import plugin_logger_handler
 
 from tools.stream_common import (
     DifyChatflowStreamHandler,
+    as_bool,
     parse_dify_sse_line,
     prepare_memory_state,
     resolve_chat_files,
@@ -78,6 +79,7 @@ class RemoteChatflowInvokerTool(Tool):
             save_key=save_key,
             strategy="native",
             invoked_conversation_id=sub_conversation_id,
+            show_tool_trace=as_bool(tool_parameters.get("show_tool_trace"), default=False),
         )
 
         with requests.post(url, headers=headers, json=payload, stream=True) as response:

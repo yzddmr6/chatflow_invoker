@@ -130,13 +130,30 @@ parameters:
       pt_BR: Keep multi-turn context via plugin storage history injection (compatible with all Dify versions). Requires conversation_id mapped to sys.conversation_id. Does not restore Chatflow conversation variables.
     llm_description: Whether to keep multi-turn context using plugin-side conversation history for local invoke.
     form: form
+  - name: show_tool_trace
+    type: boolean
+    required: false
+    default: false
+    label:
+      en_US: Show Tool Invocation Path
+      zh_Hans: 展示工具调用路径
+      pt_BR: Show Tool Invocation Path
+    human_description:
+      en_US: When enabled, stream sub-agent tool invocation path (agent_thought, agent_log, tool/agent nodes) to stream_output and tool_trace.
+      zh_Hans: 开启后，将子智能体/Chatflow 的工具调用路径（agent_thought、agent_log、工具节点等）流式输出到 stream_output 与 tool_trace。
+      pt_BR: When enabled, stream sub-agent tool invocation path to stream_output and tool_trace.
+    llm_description: Whether to show sub-agent tool invocation path in the output.
+    form: form
 
 output_schema:
   type: object
   properties:
     stream_output:
       type: string
-      description: Streaming text and citation block for Answer node
+      description: Streaming text, tool trace, and citation block for Answer node
+    tool_trace:
+      type: string
+      description: Sub-agent tool invocation trace (agent_thought, agent_log, tool/agent nodes)
     retriever_resources:
       type: array
       description: Knowledge base citations from the invoked chatflow (available on message_end)
