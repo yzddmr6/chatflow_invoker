@@ -24,7 +24,7 @@ parameters:
       zh_Hans: 需要调用的远程Dify的URL，例如：http://127.0.0.1/v1/chat-messages
       pt_BR: The URL of the Dify instance to call, for example http://127.0.0.1/v1/chat-messages
     llm_description: The URL of the Dify instance to call, for example http://127.0.0.1/v1/chat-messages
-    form: llm
+    form: form
   - name: api_key
     type: string
     required: true
@@ -37,7 +37,7 @@ parameters:
       zh_Hans: 需要调用的远程Chatflow的API Key
       pt_BR: The API key of the Dify instance to call
     llm_description: The API key of the Dify instance to call
-    form: llm
+    form: form
   - name: query
     type: string
     required: true
@@ -64,18 +64,44 @@ parameters:
       pt_BR: JSON string containing input parameters for the chatflow start node
     llm_description: JSON string containing input parameters for the chatflow start node
     form: llm
-  - name: user
+  - name: files
+    type: files
+    required: false
+    label:
+      en_US: Files
+      zh_Hans: 上传文件
+      pt_BR: Files
+    human_description:
+      en_US: Optional files to send with the chat message, such as images or documents for multimodal understanding.
+      zh_Hans: 可选。随消息一起发送的文件，如图片或文档，用于多模态理解。
+      pt_BR: Optional files to send with the chat message, such as images or documents for multimodal understanding.
+    llm_description: Optional files to send with the chat message for multimodal understanding.
+    form: llm
+  - name: user_id
     type: string
     required: true
     label:
-      en_US: User
-      zh_Hans: User
-      pt_BR: User
+      en_US: User ID
+      zh_Hans: 用户ID
+      pt_BR: User ID
     human_description:
-      en_US: The user identifier for the chatflow
-      zh_Hans: Chatflow用户标识，用于定义终端用户的身份，方便检索、统计。
-      pt_BR: The user identifier for the chatflow
-    llm_description: The user identifier for the chatflow
+      en_US: Required. The unique user identifier for the remote chatflow. Recommended to use Dify's sys.user_id.
+      zh_Hans: 必填。远程 Chatflow 的用户唯一标识符。推荐使用 Dify 的 sys.user_id。
+      pt_BR: Required. The unique user identifier for the remote chatflow. Recommended to use Dify's sys.user_id.
+    llm_description: Required user identifier for the remote chatflow. Recommended to use Dify's sys.user_id.
+    form: llm
+  - name: conversation_id
+    type: string
+    required: false
+    label:
+      en_US: Conversation ID
+      zh_Hans: 会话ID
+      pt_BR: Conversation ID
+    human_description:
+      en_US: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
+      zh_Hans: 可选。启用 Keep Conversation 时用于会话上下文隔离的父会话标识符。推荐使用 Dify 的 sys.conversation_id。留空时使用当前插件会话的 conversation_id。
+      pt_BR: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Falls back to the current plugin session conversation if empty.
+    llm_description: Optional parent conversation identifier for session isolation when Keep Conversation is enabled. Recommended to use Dify's sys.conversation_id. Leave empty to use the current plugin session conversation.
     form: llm
   - name: keep_conversation
     type: boolean
@@ -90,14 +116,34 @@ parameters:
       zh_Hans: 是否保持会话上下文，以支持记忆功能
       pt_BR: Whether to keep the conversation context, to support memory function
     llm_description: Whether to keep the conversation context, to support memory function
-    form: llm
+    form: form
+  - name: show_tool_trace
+    type: boolean
+    required: false
+    default: false
+    label:
+      en_US: Show Tool Invocation Path
+      zh_Hans: 展示工具调用路径
+      pt_BR: Show Tool Invocation Path
+    human_description:
+      en_US: When enabled, stream sub-agent tool invocation path to the tool_trace output.
+      zh_Hans: 开启后，将子智能体的工具调用 JSON 流式输出到 tool_trace 变量，不含思考过程等文字。
+      pt_BR: When enabled, stream sub-agent tool invocation path to the tool_trace output.
+    llm_description: Whether to show sub-agent tool invocation path in the output.
+    form: form
 
 output_schema:
   type: object
   properties:
     stream_output:
       type: string
-      description: The streaming output of the chatflow
+      description: Streaming answer text and citation block for Answer node
+    tool_trace:
+      type: string
+      description: NDJSON stream of tool invocations only (tool, input, output)
+    retriever_resources:
+      type: array
+      description: Knowledge base citations from the invoked chatflow (available on message_end)
 extra:
   python:
     source: tools/remote_chatflow_invoker.py

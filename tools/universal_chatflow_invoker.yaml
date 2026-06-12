@@ -68,13 +68,33 @@ parameters:
       pt_BR: JSON Path to extract the value from the response, reference jsonpath_ng library syntax, for example：OpenAI API is：$.choices[0].delta.content; Bailian Workflow Application is：$.output.workflow_message.message.content
       llm_description: JSON Path to extract the value from the response, reference jsonpath_ng library syntax, for example：OpenAI API is：$.choices[0].delta.content; Bailian Workflow Application is：$.output.workflow_message.message.content
     form: llm
+  - name: show_tool_trace
+    type: boolean
+    required: false
+    default: false
+    label:
+      en_US: Show Tool Invocation Path
+      zh_Hans: 展示工具调用路径
+      pt_BR: Show Tool Invocation Path
+    human_description:
+      en_US: When enabled and the remote API returns Dify SSE events, stream tool invocation path to the tool_trace output.
+      zh_Hans: 开启后，当远程接口返回 Dify SSE 事件时，将工具调用 JSON 流式输出到 tool_trace 变量，不含思考过程等文字。
+      pt_BR: When enabled and the remote API returns Dify SSE events, stream tool invocation path.
+    llm_description: Whether to show sub-agent tool invocation path from Dify SSE responses.
+    form: form
 
 output_schema:
   type: object
   properties:
     stream_output:
       type: string
-      description: The streaming output of the chatflow
+      description: Streaming answer text and citation block (Dify SSE format)
+    tool_trace:
+      type: string
+      description: NDJSON stream of tool invocations only when Dify SSE events are returned
+    retriever_resources:
+      type: array
+      description: Knowledge base citations when the remote API returns Dify SSE message_end events
 extra:
   python:
     source: tools/universal_chatflow_invoker.py

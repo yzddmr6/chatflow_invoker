@@ -12,19 +12,41 @@ description:
     pt_BR: Invoke any chatflow through Dify internal API
   llm: Invoke any chatflow through Dify internal API
 parameters:
+  - name: selected_app
+    type: app-selector
+    scope: chat
+    required: false
+    label:
+      en_US: Select App
+      zh_Hans: 选择应用
+      pt_BR: Select App
+    placeholder:
+      en_US: Select a Chatflow, Agent or Chatbot in this workspace
+      zh_Hans: 从当前工作区选择 Chatflow、智能体或 Chatbot
+      pt_BR: Select a Chatflow, Agent or Chatbot in this workspace
+    human_description:
+      en_US: Pick an existing app from the workspace. Leave empty if you provide App ID manually.
+      zh_Hans: 从工作区选择已有应用。若已手动填写 App ID，可留空。
+      pt_BR: Pick an existing app from the workspace. Leave empty if you provide App ID manually.
+    llm_description: The app to invoke in the current Dify workspace
+    form: form
   - name: app_id
     type: string
-    required: true
+    required: false
     label:
       en_US: App ID
-      zh_Hans: APP ID
+      zh_Hans: App ID
       pt_BR: App ID
+    placeholder:
+      en_US: e.g. f011f58c-b1ce-4a9b-89b2-f39fce8466a8
+      zh_Hans: 例如 f011f58c-b1ce-4a9b-89b2-f39fce8466a8
+      pt_BR: e.g. f011f58c-b1ce-4a9b-89b2-f39fce8466a8
     human_description:
-      en_US: The app ID of the chatflow to call, can be obtained from the URL of the Chatflow page in Dify
-      zh_Hans: 需要调用的Chatflow的APP ID，可以从Dify的Chatflow页面URL中获取
-      pt_BR: The app ID of the chatflow to call, can be obtained from the URL of the Chatflow page in Dify
-    llm_description: The app ID of the chatflow to call, can be obtained from the URL of the Chatflow page in Dify
-    form: llm
+      en_US: Manually enter the app UUID from the Chatflow URL. Takes precedence over Select App when both are set.
+      zh_Hans: 手动填写 Chatflow 页面 URL 中的 App ID。若与「选择应用」同时填写，以本项为准。
+      pt_BR: Manually enter the app UUID from the Chatflow URL. Takes precedence over Select App when both are set.
+    llm_description: The app UUID to invoke. Use this or selected_app; manual app_id wins if both are provided.
+    form: form
   - name: query
     type: string
     required: true
@@ -51,6 +73,49 @@ parameters:
       pt_BR: JSON string containing input parameters for the chatflow start node
     llm_description: JSON string containing input parameters for the chatflow start node
     form: llm
+  - name: files
+    type: files
+    required: false
+    label:
+      en_US: Files
+      zh_Hans: 上传文件
+      pt_BR: Files
+    human_description:
+      en_US: Optional files to send with the chat message, such as images or documents for multimodal understanding.
+      zh_Hans: 可选。随消息一起发送的文件，如图片或文档，用于多模态理解。
+      pt_BR: Optional files to send with the chat message, such as images or documents for multimodal understanding.
+    llm_description: Optional files to send with the chat message for multimodal understanding.
+    form: llm
+  - name: user_id
+    type: string
+    required: false
+    label:
+      en_US: User ID
+      zh_Hans: 用户ID
+      pt_BR: User ID
+    human_description:
+      en_US: Optional. Plugin reverse invoke only accepts EndUser UUID. sys.user_id is often a session string and will be ignored automatically; leave empty to use the target app's default end user.
+      zh_Hans: 可选。插件反向调用仅接受 EndUser 的 UUID。sys.user_id 通常是会话字符串，会自动忽略；留空则由子应用创建默认终端用户。
+      pt_BR: Optional. Plugin reverse invoke only accepts EndUser UUID. sys.user_id is often a session string and will be ignored automatically; leave empty to use the target app's default end user.
+    llm_description: Optional EndUser UUID for local reverse invoke. Non-UUID values such as sys.user_id are ignored.
+    form: llm
+  - name: conversation_id
+    type: string
+    required: false
+    label:
+      en_US: Conversation ID
+      zh_Hans: 会话ID
+      pt_BR: Conversation ID
+    placeholder:
+      en_US: "{{#sys.conversation_id#}}"
+      zh_Hans: "{{#sys.conversation_id#}}"
+      pt_BR: "{{#sys.conversation_id#}}"
+    human_description:
+      en_US: Required for Keep Conversation. Map to sys.conversation_id so each parent chat session keeps its own history cache.
+      zh_Hans: 启用 Keep Conversation 时建议必填，绑定 sys.conversation_id，按父会话隔离插件侧对话历史缓存。
+      pt_BR: Required for Keep Conversation. Map to sys.conversation_id so each parent chat session keeps its own history cache.
+    llm_description: Parent conversation identifier for session isolation when Keep Conversation is enabled. Use sys.conversation_id.
+    form: form
   - name: keep_conversation
     type: boolean
     required: true
@@ -60,18 +125,38 @@ parameters:
       zh_Hans: Keep Conversation
       pt_BR: Keep Conversation
     human_description:
-      en_US: Whether to keep the conversation context, to support memory function
-      zh_Hans: 是否保持会话上下文，以支持记忆功能
-      pt_BR: Whether to keep the conversation context, to support memory function
-    llm_description: Whether to keep the conversation context, to support memory function
-    form: llm
+      en_US: Keep multi-turn context via plugin storage history injection (compatible with all Dify versions). Requires conversation_id mapped to sys.conversation_id. Does not restore Chatflow conversation variables.
+      zh_Hans: 通过插件存储注入对话历史实现多轮记忆（兼容各 Dify 版本）。需将 conversation_id 绑定 sys.conversation_id。无法恢复 Chatflow 会话变量状态。
+      pt_BR: Keep multi-turn context via plugin storage history injection (compatible with all Dify versions). Requires conversation_id mapped to sys.conversation_id. Does not restore Chatflow conversation variables.
+    llm_description: Whether to keep multi-turn context using plugin-side conversation history for local invoke.
+    form: form
+  - name: show_tool_trace
+    type: boolean
+    required: false
+    default: false
+    label:
+      en_US: Show Tool Invocation Path
+      zh_Hans: 展示工具调用路径
+      pt_BR: Show Tool Invocation Path
+    human_description:
+      en_US: When enabled, stream sub-agent tool invocation path (agent_thought, agent_log, tool/agent nodes) to the tool_trace output.
+      zh_Hans: 开启后，将子智能体的工具调用 JSON（工具名、参数、结果）流式输出到 tool_trace 变量，不含思考过程等文字。
+      pt_BR: When enabled, stream sub-agent tool invocation path to the tool_trace output.
+    llm_description: Whether to show sub-agent tool invocation path in the output.
+    form: form
 
 output_schema:
   type: object
   properties:
     stream_output:
       type: string
-      description: The streaming output of the chatflow
+      description: Streaming answer text and citation block for Answer node
+    tool_trace:
+      type: string
+      description: NDJSON stream of tool invocations only (tool, input, output); no agent thoughts or formatted text
+    retriever_resources:
+      type: array
+      description: Knowledge base citations from the invoked chatflow (available on message_end)
 extra:
   python:
     source: tools/local_chatflow_invoker.py
