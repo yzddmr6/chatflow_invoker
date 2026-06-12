@@ -126,9 +126,9 @@ parameters:
       zh_Hans: 展示工具调用路径
       pt_BR: Show Tool Invocation Path
     human_description:
-      en_US: When enabled, stream sub-agent tool invocation path to stream_output and tool_trace.
-      zh_Hans: 开启后，将子智能体/Chatflow 的工具调用路径流式输出到 stream_output 与 tool_trace。
-      pt_BR: When enabled, stream sub-agent tool invocation path to stream_output and tool_trace.
+      en_US: When enabled, stream sub-agent tool invocation path to the tool_trace output.
+      zh_Hans: 开启后，将子智能体的工具调用 JSON 流式输出到 tool_trace 变量，不含思考过程等文字。
+      pt_BR: When enabled, stream sub-agent tool invocation path to the tool_trace output.
     llm_description: Whether to show sub-agent tool invocation path in the output.
     form: form
 
@@ -137,10 +137,10 @@ output_schema:
   properties:
     stream_output:
       type: string
-      description: Streaming text, tool trace, and citation block for Answer node
+      description: Streaming answer text and citation block for Answer node
     tool_trace:
       type: string
-      description: Sub-agent tool invocation trace (agent_thought, agent_log, tool/agent nodes)
+      description: NDJSON stream of tool invocations only (tool, input, output)
     retriever_resources:
       type: array
       description: Knowledge base citations from the invoked chatflow (available on message_end)

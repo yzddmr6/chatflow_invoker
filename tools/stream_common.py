@@ -308,22 +308,6 @@ def format_citations_for_stream(resources: list[Any]) -> str:
 
 
 TRACE_TOOL_NODE_TYPES = frozenset({"tool", "agent"})
-TRACE_TEXT_LIMIT = 800
-
-
-def _truncate_trace_text(value: Any, limit: int = TRACE_TEXT_LIMIT) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, str):
-        text = value.strip()
-    else:
-        try:
-            text = json.dumps(value, ensure_ascii=False)
-        except TypeError:
-            text = str(value)
-    if len(text) <= limit:
-        return text
-    return f"{text[:limit]}..."
 
 
 def _event_payload(data: dict[str, Any]) -> dict[str, Any]:
@@ -331,65 +315,109 @@ def _event_payload(data: dict[str, Any]) -> dict[str, Any]:
     return inner if isinstance(inner, dict) else data
 
 
-def format_agent_thought_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+def _parse_trace_json(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (dict, list, int, float, bool)):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+    return value
+
+
+def _json_line(record: dict[str, Any]) -> str:
+    return json.dumps(record, ensure_ascii=False) + "\n"
+
+
+def extract_agent_thought_tool_json(
+    data: dict[str, Any],
+    *,
+    seen: set[str],
+    thought_tools: dict[str, str],
+) -> str:
     thought_id = str(data.get("id") or "")
-    parts: list[str] = []
-
-    thought = str(data.get("thought") or "").strip()
-    if thought and f"{thought_id}:thought" not in seen:
-        seen.add(f"{thought_id}:thought")
-        parts.append(f"💭 {thought}")
-
     tool = str(data.get("tool") or "").strip()
-    tool_input = str(data.get("tool_input") or "").strip()
-    if tool and f"{thought_id}:tool" not in seen:
-        seen.add(f"{thought_id}:tool")
-        parts.append(f"🔧 调用工具: {tool}")
-        if tool_input:
-            parts.append(f"📥 参数: {_truncate_trace_text(tool_input)}")
+    if tool and thought_id:
+        thought_tools[thought_id] = tool
+    effective_tool = tool or thought_tools.get(thought_id, "")
 
-    observation = str(data.get("observation") or "").strip()
-    if observation and f"{thought_id}:observation" not in seen:
-        seen.add(f"{thought_id}:observation")
-        parts.append(f"📤 工具结果: {_truncate_trace_text(observation)}")
+    chunks: list[str] = []
 
-    if not parts:
-        return ""
-    return "\n".join(parts) + "\n\n"
+    if effective_tool:
+        tool_input = data.get("tool_input")
+        if tool_input is not None and str(tool_input).strip():
+            dedupe_key = f"{thought_id}:call:{effective_tool}:{tool_input}"
+            if dedupe_key not in seen:
+                seen.add(dedupe_key)
+                record: dict[str, Any] = {"tool": effective_tool}
+                parsed_input = _parse_trace_json(tool_input)
+                if parsed_input is not None:
+                    record["input"] = parsed_input
+                chunks.append(_json_line(record))
+
+        observation = data.get("observation")
+        if observation is not None and str(observation).strip():
+            dedupe_key = f"{thought_id}:result:{effective_tool}:{observation}"
+            if dedupe_key not in seen:
+                seen.add(dedupe_key)
+                record = {"tool": effective_tool}
+                parsed_output = _parse_trace_json(observation)
+                if parsed_output is not None:
+                    record["output"] = parsed_output
+                chunks.append(_json_line(record))
+
+    return "".join(chunks)
 
 
-def format_agent_log_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+def extract_agent_log_tool_json(data: dict[str, Any], *, seen: set[str]) -> str:
     payload = _event_payload(data)
     log_id = str(payload.get("id") or "")
-    status = str(payload.get("status") or "").strip()
-    dedupe_key = f"{log_id}:{status}"
-    if not log_id or dedupe_key in seen:
+    inner = payload.get("data")
+    if not isinstance(inner, dict):
+        return ""
+
+    tool = inner.get("tool") or inner.get("action")
+    if not tool:
+        return ""
+
+    tool_name = str(tool).strip()
+    if not tool_name:
+        return ""
+
+    tool_input = inner.get("tool_input") if inner.get("tool_input") is not None else inner.get("action_input")
+    observation = inner.get("observation")
+    if tool_input is None and observation is None:
+        return ""
+
+    dedupe_key = f"{log_id}:{tool_name}:{tool_input}:{observation}"
+    if dedupe_key in seen:
         return ""
     seen.add(dedupe_key)
 
-    label = str(payload.get("label") or "步骤").strip()
-    error = str(payload.get("error") or "").strip()
-    inner = payload.get("data")
-    lines = [f"▶ {label}" + (f" ({status})" if status else "")]
-
-    if isinstance(inner, dict):
-        for key in ("thought", "action", "action_input", "observation", "tool", "tool_input", "text", "output"):
-            value = inner.get(key)
-            if value:
-                lines.append(f"  {key}: {_truncate_trace_text(value)}")
-    elif inner:
-        lines.append(f"  {_truncate_trace_text(inner)}")
-
-    if error:
-        lines.append(f"  error: {_truncate_trace_text(error)}")
-
-    return "\n".join(lines) + "\n\n"
+    record: dict[str, Any] = {"tool": tool_name}
+    parsed_input = _parse_trace_json(tool_input)
+    if parsed_input is not None:
+        record["input"] = parsed_input
+    parsed_output = _parse_trace_json(observation)
+    if parsed_output is not None:
+        record["output"] = parsed_output
+    return _json_line(record)
 
 
-def format_node_started_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+def extract_node_started_tool_json(data: dict[str, Any], *, seen: set[str]) -> str:
     payload = _event_payload(data)
     node_type = str(payload.get("node_type") or "").strip().lower()
     if node_type not in TRACE_TOOL_NODE_TYPES:
+        return ""
+
+    inputs = payload.get("inputs")
+    if not inputs:
         return ""
 
     node_key = str(payload.get("id") or payload.get("node_id") or "")
@@ -397,14 +425,24 @@ def format_node_started_trace(data: dict[str, Any], *, seen: set[str]) -> str:
         return ""
     seen.add(f"start:{node_key}")
 
-    title = str(payload.get("title") or node_type).strip()
-    return f"🚀 节点开始: {title} ({node_type})\n\n"
+    record: dict[str, Any] = {
+        "node_type": node_type,
+        "event": "started",
+        "title": str(payload.get("title") or node_type).strip(),
+        "inputs": _parse_trace_json(inputs),
+    }
+    return _json_line(record)
 
 
-def format_node_finished_trace(data: dict[str, Any], *, seen: set[str]) -> str:
+def extract_node_finished_tool_json(data: dict[str, Any], *, seen: set[str]) -> str:
     payload = _event_payload(data)
     node_type = str(payload.get("node_type") or "").strip().lower()
     if node_type not in TRACE_TOOL_NODE_TYPES:
+        return ""
+
+    outputs = payload.get("outputs")
+    error = payload.get("error")
+    if not outputs and not error:
         return ""
 
     node_key = str(payload.get("id") or payload.get("node_id") or "")
@@ -412,16 +450,21 @@ def format_node_finished_trace(data: dict[str, Any], *, seen: set[str]) -> str:
         return ""
     seen.add(f"finish:{node_key}")
 
-    title = str(payload.get("title") or node_type).strip()
+    record: dict[str, Any] = {
+        "node_type": node_type,
+        "event": "finished",
+        "title": str(payload.get("title") or node_type).strip(),
+    }
     status = str(payload.get("status") or "").strip()
-    lines = [f"✅ 节点完成: {title} ({node_type})" + (f" [{status}]" if status else "")]
-
-    for field, label in (("inputs", "输入"), ("outputs", "输出"), ("error", "错误")):
-        value = payload.get(field)
-        if value:
-            lines.append(f"  {label}: {_truncate_trace_text(value)}")
-
-    return "\n".join(lines) + "\n\n"
+    if status:
+        record["status"] = status
+    parsed_outputs = _parse_trace_json(outputs)
+    if parsed_outputs is not None:
+        record["outputs"] = parsed_outputs
+    parsed_error = _parse_trace_json(error)
+    if parsed_error is not None:
+        record["error"] = parsed_error
+    return _json_line(record)
 
 
 def infer_file_type(mime_type: str, explicit_type: str | None = None) -> str:
@@ -577,7 +620,7 @@ def parse_dify_sse_line(line: str | bytes) -> dict[str, Any] | None:
 
 
 class DifyChatflowStreamHandler:
-    """Handle Dify chat-messages SSE events and yield stream_output + citations."""
+    """Handle Dify chat-messages SSE events; stream answer to stream_output and tool path to tool_trace."""
 
     def __init__(self, tool: Tool) -> None:
         self._tool = tool
@@ -590,8 +633,8 @@ class DifyChatflowStreamHandler:
         self._assistant_chunks: list[str] = []
         self._history_persisted = False
         self.show_tool_trace = False
-        self._tool_trace_chunks: list[str] = []
         self._trace_seen: set[str] = set()
+        self._thought_tools: dict[str, str] = {}
 
     def configure_memory(
         self,
@@ -616,14 +659,12 @@ class DifyChatflowStreamHandler:
         self._history_persisted = False
         self.retriever_emitted = False
         self.show_tool_trace = show_tool_trace
-        self._tool_trace_chunks = []
         self._trace_seen = set()
+        self._thought_tools = {}
 
     def _emit_tool_trace(self, text: str) -> Generator[ToolInvokeMessage]:
         if not self.show_tool_trace or not text:
             return
-        self._tool_trace_chunks.append(text)
-        yield self._tool.create_stream_variable_message("stream_output", text)
         yield self._tool.create_stream_variable_message("tool_trace", text)
 
     def _persist_sub_conversation_id(self, conversation_id: Any) -> None:
@@ -664,19 +705,21 @@ class DifyChatflowStreamHandler:
             self._persist_sub_conversation_id(data.get("conversation_id"))
 
         if event == "agent_thought":
-            trace = format_agent_thought_trace(data, seen=self._trace_seen)
+            trace = extract_agent_thought_tool_json(
+                data, seen=self._trace_seen, thought_tools=self._thought_tools
+            )
             yield from self._emit_tool_trace(trace)
 
         elif event == "agent_log":
-            trace = format_agent_log_trace(data, seen=self._trace_seen)
+            trace = extract_agent_log_tool_json(data, seen=self._trace_seen)
             yield from self._emit_tool_trace(trace)
 
         elif event == "node_started":
-            trace = format_node_started_trace(data, seen=self._trace_seen)
+            trace = extract_node_started_tool_json(data, seen=self._trace_seen)
             yield from self._emit_tool_trace(trace)
 
         elif event == "node_finished":
-            trace = format_node_finished_trace(data, seen=self._trace_seen)
+            trace = extract_node_finished_tool_json(data, seen=self._trace_seen)
             yield from self._emit_tool_trace(trace)
 
         elif event in ("agent_message", "message"):
@@ -688,8 +731,6 @@ class DifyChatflowStreamHandler:
 
         elif event == "message_end":
             self._persist_history_turn()
-            if self._tool_trace_chunks and self.show_tool_trace:
-                yield self._tool.create_variable_message("tool_trace", "".join(self._tool_trace_chunks))
             if not self.retriever_emitted:
                 resources = extract_retriever_resources(data)
                 if resources:
